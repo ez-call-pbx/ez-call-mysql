@@ -1,0 +1,266 @@
+CREATE DATABASE IF NOT EXISTS `reports` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+USE reports;
+
+SET NAMES utf8mb4;
+
+
+SET FOREIGN_KEY_CHECKS = 0;
+
+-- ----------------------------
+-- Table structure for call_processed
+-- ----------------------------
+
+CREATE TABLE IF NOT EXISTS `call_processed` (
+    `id` int(11) NOT NULL AUTO_INCREMENT,
+    `type` varchar(30) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+    `uniqueid` varchar(80) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+    `linkedid` varchar(32) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+    `queue_id` varchar(80) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+    `calldate` datetime DEFAULT NULL,
+    `src` varchar(80) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+    `dst` varchar(80) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+    `extension` varchar(80) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+    `answered` int(11) DEFAULT NULL,
+    `disposition` varchar(45) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+    `duration` int(11) DEFAULT NULL,
+    `billsec` int(11) DEFAULT NULL,
+    `dialer_campaign_id` bigint DEFAULT NULL,
+    `processed_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`),
+    KEY `idx_call_processed_dialer_campaign` (`dialer_campaign_id`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
+
+-- ----------------------------
+-- Table structure for call_processed_log
+-- ----------------------------
+
+CREATE TABLE IF NOT EXISTS `call_processed_log` (
+    `id` int unsigned NOT NULL AUTO_INCREMENT,
+    `date` date DEFAULT NULL,
+    `log` text CHARACTER SET utf8mb3,
+    `created_at` datetime DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
+
+-- ----------------------------
+-- Table structure for call_processed_tick_progress
+-- Watermark do tick near-real-time (estágio 1): 1 linha (id=1) com o maior
+-- cdr_recents.id já consolidado em call_processed para HOJE. Avança SÓ no commit
+-- da transação do tick. Cursor da camada de velocidade (≠ call_processed_log, que
+-- é o cursor da camada batch/noturna por dia fechado).
+-- Ver ez-call-report-generate/docs/superpowers/specs/2026-06-06-call-processed-near-real-time-design.md
+-- ----------------------------
+
+CREATE TABLE IF NOT EXISTS `call_processed_tick_progress` (
+    `id` tinyint unsigned NOT NULL DEFAULT 1,
+    `last_cdr_id` bigint unsigned NOT NULL DEFAULT 0,
+    `updated_at` datetime NOT NULL,
+    PRIMARY KEY (`id`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
+
+INSERT IGNORE INTO `call_processed_tick_progress` (`id`, `last_cdr_id`, `updated_at`)
+VALUES (1, 0, NOW());
+
+-- ----------------------------
+-- Table structure for pipeline_health (observabilidade das pipelines)
+-- Heartbeat: 1 linha por pipeline (tick|nightly|recreate), upsert, NÃO cresce.
+-- Ver ez-call-report-generate/docs/superpowers/specs/2026-06-09-pipeline-observability-design.md
+-- ----------------------------
+
+CREATE TABLE IF NOT EXISTS `pipeline_health` (
+    `pipeline` varchar(20) NOT NULL,
+    `last_run_at` datetime DEFAULT NULL,
+    `last_run_status` varchar(10) DEFAULT NULL,
+    `last_success_at` datetime DEFAULT NULL,
+    `last_changed` int(11) DEFAULT NULL,
+    `consecutive_failures` int(11) NOT NULL DEFAULT 0,
+    `last_error` text,
+    `last_error_at` datetime DEFAULT NULL,
+    `watermark_last_id` bigint DEFAULT NULL,
+    `watermark_target_id` bigint DEFAULT NULL,
+    `updated_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`pipeline`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
+
+-- ----------------------------
+-- Table structure for pipeline_errors (log de erros bounded — últimos ~200)
+-- Append-only com prune por contagem no insert (ring-buffer). Ver spec acima.
+-- ----------------------------
+
+CREATE TABLE IF NOT EXISTS `pipeline_errors` (
+    `id` int(11) unsigned NOT NULL AUTO_INCREMENT,
+    `pipeline` varchar(20) NOT NULL,
+    `occurred_at` datetime NOT NULL,
+    `date_scope` varchar(10) DEFAULT NULL,
+    `stage` varchar(30) DEFAULT NULL,
+    `message` varchar(1000) DEFAULT NULL,
+    `detail` text,
+    PRIMARY KEY (`id`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
+
+-- ----------------------------
+-- Table structure for report_analytical
+-- ----------------------------
+
+CREATE TABLE IF NOT EXISTS `report_analytical` (
+    `id` int(11) unsigned NOT NULL AUTO_INCREMENT,
+    `type` varchar(80) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+    `uniqueid` varchar(32) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+    `linkedid` varchar(32) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+    `calldate` datetime DEFAULT NULL,
+    `src` varchar(32) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+    `dst` varchar(32) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+    `extension` varchar(32) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+    `disposition` varchar(50) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+    `duration` int(11) DEFAULT NULL,
+    `billsec` int(11) DEFAULT NULL,
+    `queue_id` varchar(32) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+    `queue_name` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+    `name` varchar(200) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+    `department_id` int(11) DEFAULT NULL,
+    `department_name` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+    `reason` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+    `processed_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
+
+-- ----------------------------
+-- Table structure for report_analytical_cc
+-- ----------------------------
+
+CREATE TABLE IF NOT EXISTS `report_analytical_cc` (
+    `id` int(11) unsigned NOT NULL AUTO_INCREMENT,
+    `type` varchar(80) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+    `uniqueid` varchar(32) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+    `linkedid` varchar(32) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+    `calldate` datetime DEFAULT NULL,
+    `src` varchar(32) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+    `dst` varchar(32) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+    `extension` varchar(32) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+    `disposition` varchar(50) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+    `duration` int(11) DEFAULT NULL,
+    `billsec` int(11) DEFAULT NULL,
+    `queue_id` varchar(32) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+    `queue_name` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+    `agent_id` int(11) DEFAULT NULL,
+    `agent_name` varchar(200) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+    `project_id` int(11) DEFAULT NULL,
+    `project_name` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+    `reason` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+    `processed_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
+
+-- ----------------------------
+-- Table structure for report_synthetic
+-- ----------------------------
+
+CREATE TABLE IF NOT EXISTS `report_synthetic` (
+    `id` int(11) NOT NULL AUTO_INCREMENT,
+    `type` varchar(80) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+    `extension` varchar(20) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+    `name` varchar(50) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+    `department_id` int DEFAULT NULL,
+    `department_name` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+    `calldate` datetime DEFAULT NULL,
+    `call_answered` int(11) DEFAULT NULL,
+    `call_total` int(11) DEFAULT NULL,
+    `duration` int(11) DEFAULT NULL,
+    `ringing` int(11) DEFAULT NULL,
+    `billsec` int(11) DEFAULT NULL,
+    `tma` int(11) DEFAULT NULL,
+    `processed_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
+
+-- ----------------------------
+-- Table structure for report_synthetic_cc
+-- ----------------------------
+
+CREATE TABLE IF NOT EXISTS `report_synthetic_cc` (
+    `id` int(11) unsigned NOT NULL AUTO_INCREMENT,
+    `type` varchar(80) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+    `extension` varchar(11) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+    `agent_id` int(11) DEFAULT NULL,
+    `agent_name` varchar(200) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+    `project_id` int(11) DEFAULT NULL,
+    `project_name` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+    `login_time_sum` int(11) DEFAULT NULL,
+    `pause_time_sum` int(11) DEFAULT NULL,
+    `pause_time_productive_sum` int(11) DEFAULT NULL,
+    `pause_time_unproductive_sum` int(11) DEFAULT NULL,
+    `calldate` datetime DEFAULT NULL,
+    `call_answered` int(11) DEFAULT NULL,
+    `call_total` int(11) DEFAULT NULL,
+    `duration` int(11) DEFAULT NULL,
+    `ringing` int(11) DEFAULT NULL,
+    `billsec` int(11) DEFAULT NULL,
+    `tma` int(11) DEFAULT NULL,
+    `processed_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
+
+-- ----------------------------
+-- Table structure for report_agent_journey
+-- Jornada por agente/dia (login/pausa de ezcall.events), de 1ª classe e independente
+-- de chamadas — inclui o agente logado sem chamada, que report_synthetic_cc omite.
+-- Chaveada por (agent_id, event_date). Spec: ez-call-report-generate/docs/superpowers/
+-- specs/2026-06-10-agent-journey-report-table-design.md
+-- ----------------------------
+
+CREATE TABLE IF NOT EXISTS `report_agent_journey` (
+    `id` int(11) unsigned NOT NULL AUTO_INCREMENT,
+    `agent_id` int(11) DEFAULT NULL,
+    `extension` varchar(11) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+    `agent_name` varchar(200) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+    `project_id` int(11) DEFAULT NULL,
+    `project_name` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+    `event_date` date DEFAULT NULL,
+    `login_time` int(11) DEFAULT NULL,
+    `login_time_closed` int(11) DEFAULT NULL,
+    `login_time_open` int(11) DEFAULT NULL,
+    `pause_time` int(11) DEFAULT NULL,
+    `pause_time_productive` int(11) DEFAULT NULL,
+    `pause_time_unproductive` int(11) DEFAULT NULL,
+    `processed_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`),
+    KEY `idx_agent_journey_event_date` (`event_date`),
+    KEY `idx_agent_journey_agent_date` (`agent_id`, `event_date`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
+
+-- ----------------------------
+-- Table structure for report_sla
+-- ----------------------------
+
+CREATE TABLE IF NOT EXISTS `report_sla` (
+    `id` int(11) unsigned NOT NULL AUTO_INCREMENT,
+    `queue_id` int(11) DEFAULT NULL,
+    `queue_name` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+    `total_calls_in_queue` int(11) DEFAULT NULL,
+    `total_answered_in_queue` int(11) DEFAULT NULL,
+    `total_abandoned_in_queue` int(11) DEFAULT NULL,
+    `answered_upto_10` int(11) DEFAULT NULL,
+    `answered_upto_20` int(11) DEFAULT NULL,
+    `answered_upto_30` int(11) DEFAULT NULL,
+    `answered_upto_40` int(11) DEFAULT NULL,
+    `answered_upto_50` int(11) DEFAULT NULL,
+    `answered_upto_60` int(11) DEFAULT NULL,
+    `answered_above_60` int(11) DEFAULT NULL,
+    `abandoned_upto_10` int(11) DEFAULT NULL,
+    `abandoned_upto_20` int(11) DEFAULT NULL,
+    `abandoned_upto_30` int(11) DEFAULT NULL,
+    `abandoned_upto_40` int(11) DEFAULT NULL,
+    `abandoned_upto_50` int(11) DEFAULT NULL,
+    `abandoned_upto_60` int(11) DEFAULT NULL,
+    `abandoned_above_60` int(11) DEFAULT NULL,
+    `answered_duration` int(11) DEFAULT NULL,
+    `abandoned_duration` int(11) DEFAULT NULL,
+    `total_billsec` int(11) DEFAULT NULL,
+    `total_duration` int(11) DEFAULT NULL,
+    `processed_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
+    `reference` date NOT NULL,
+    PRIMARY KEY (`id`, `reference`) USING BTREE
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
+
+SET FOREIGN_KEY_CHECKS = 1;
